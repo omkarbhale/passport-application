@@ -74,7 +74,7 @@ export function Header() {
                 </Link>
                 <Link
                   to="/signup"
-                  className="btn-primary text-sm px-4 py-2"
+                  className="inline-flex items-center justify-center px-4 py-2 bg-primary-600 text-white hover:bg-primary-700 rounded-lg text-sm font-medium"
                 >
                   Get Started
                 </Link>

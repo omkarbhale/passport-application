@@ -583,7 +583,7 @@ function DocumentsStep({
                       </button>
                     </>
                   ) : (
-                    <label className="btn btn-outline btn-sm cursor-pointer">
+                    <label className="inline-flex items-center justify-center px-3 py-1.5 border-2 border-primary-600 text-primary-600 hover:bg-primary-50 rounded-lg text-sm font-medium cursor-pointer">
                       <Upload className="w-4 h-4 mr-1" />
                       {uploading === docType.id ? 'Uploading...' : 'Upload'}
                       <input
