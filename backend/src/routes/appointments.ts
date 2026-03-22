@@ -28,8 +28,6 @@ const timeSlots = [
 
 router.get('/slots/:centerId', async (req: AuthRequest, res: Response) => {
   try {
-    const { date } = req.query;
-    
     res.json({
       slots: timeSlots.map((time) => ({
         time,
@@ -47,7 +45,7 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     const data = bookAppointmentSchema.parse(req.body);
 
     const application = await prisma.application.findFirst({
-      where: { id: data.applicationId, userId: req.userId },
+      where: { id: data.applicationId, userId: req.userId as string },
     });
 
     if (!application) {
@@ -88,7 +86,7 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     res.status(201).json({ appointment });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: error.errors });
+      return res.status(400).json({ error: error.issues });
     }
     console.error('Book appointment error:', error);
     res.status(500).json({ error: 'Failed to book appointment' });
@@ -97,8 +95,10 @@ router.post('/', async (req: AuthRequest, res: Response) => {
 
 router.get('/:id', async (req: AuthRequest, res: Response) => {
   try {
+    const appointmentId = req.params.id as string;
+
     const appointment = await prisma.appointment.findUnique({
-      where: { id: req.params.id },
+      where: { id: appointmentId },
       include: { application: { include: { user: true } } },
     });
 
@@ -115,8 +115,10 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
 
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   try {
+    const appointmentId = req.params.id as string;
+
     const appointment = await prisma.appointment.findUnique({
-      where: { id: req.params.id },
+      where: { id: appointmentId },
       include: { application: true },
     });
 
@@ -125,7 +127,7 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
     }
 
     await prisma.appointment.delete({
-      where: { id: req.params.id },
+      where: { id: appointmentId },
     });
 
     res.json({ message: 'Appointment cancelled' });
@@ -137,8 +139,10 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
 
 router.get('/:id/receipt', async (req: AuthRequest, res: Response) => {
   try {
+    const appointmentId = req.params.id as string;
+
     const appointment = await prisma.appointment.findUnique({
-      where: { id: req.params.id },
+      where: { id: appointmentId },
       include: {
         application: {
           include: { user: true },
@@ -150,37 +154,37 @@ router.get('/:id/receipt', async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ error: 'Appointment not found' });
     }
 
-    const doc = new PDFDocument({ margin: 50 });
+    const pdfDoc = new PDFDocument({ margin: 50 });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename=appointment-receipt-${appointment.id}.pdf`
     );
 
-    doc.pipe(res);
+    pdfDoc.pipe(res);
 
-    doc.fontSize(24).text('Appointment Receipt', { align: 'center' });
-    doc.moveDown();
+    pdfDoc.fontSize(24).text('Appointment Receipt', { align: 'center' });
+    pdfDoc.moveDown();
 
-    doc.fontSize(12).text(`Receipt ID: ${appointment.id}`);
-    doc.text(`Application ID: ${appointment.applicationId}`);
-    doc.text(`Date: ${new Date().toLocaleDateString()}`);
-    doc.moveDown();
+    pdfDoc.fontSize(12).text(`Receipt ID: ${appointment.id}`);
+    pdfDoc.text(`Application ID: ${appointment.applicationId}`);
+    pdfDoc.text(`Date: ${new Date().toLocaleDateString()}`);
+    pdfDoc.moveDown();
 
-    doc.fontSize(16).text('Appointment Details');
-    doc.fontSize(12);
-    doc.text(`Passport Center: ${appointment.center}`);
-    doc.text(`Address: ${appointment.centerAddress}`);
-    doc.text(`Date: ${appointment.date}`);
-    doc.text(`Time Slot: ${appointment.timeSlot}`);
-    doc.moveDown();
+    pdfDoc.fontSize(16).text('Appointment Details');
+    pdfDoc.fontSize(12);
+    pdfDoc.text(`Passport Center: ${appointment.center}`);
+    pdfDoc.text(`Address: ${appointment.centerAddress}`);
+    pdfDoc.text(`Date: ${appointment.date}`);
+    pdfDoc.text(`Time Slot: ${appointment.timeSlot}`);
+    pdfDoc.moveDown();
 
-    doc.fontSize(16).text('Applicant Details');
-    doc.fontSize(12);
-    doc.text(`Name: ${appointment.application.user.name}`);
-    doc.text(`Email: ${appointment.application.user.email}`);
+    pdfDoc.fontSize(16).text('Applicant Details');
+    pdfDoc.fontSize(12);
+    pdfDoc.text(`Name: ${appointment.application.user.name}`);
+    pdfDoc.text(`Email: ${appointment.application.user.email}`);
 
-    doc.end();
+    pdfDoc.end();
   } catch (error) {
     console.error('Generate receipt error:', error);
     res.status(500).json({ error: 'Failed to generate receipt' });

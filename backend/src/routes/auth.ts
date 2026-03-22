@@ -26,6 +26,14 @@ const updateProfileSchema = z.object({
   isOnboarded: z.boolean().optional(),
 });
 
+function signToken(userId: string): string {
+  return jwt.sign(
+    { userId },
+    process.env.JWT_SECRET || 'secret',
+    { expiresIn: '7d' } as jwt.SignOptions
+  );
+}
+
 router.post('/register', async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body);
@@ -48,11 +56,7 @@ router.post('/register', async (req: Request, res: Response) => {
       },
     });
 
-    const token = jwt.sign(
-      { userId: user.id },
-      process.env.JWT_SECRET || 'secret',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-    );
+    const token = signToken(user.id);
 
     res.status(201).json({
       token,
@@ -65,7 +69,7 @@ router.post('/register', async (req: Request, res: Response) => {
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: error.errors });
+      return res.status(400).json({ error: error.issues });
     }
     console.error('Register error:', error);
     res.status(500).json({ error: 'Registration failed' });
@@ -90,11 +94,7 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    const token = jwt.sign(
-      { userId: user.id },
-      process.env.JWT_SECRET || 'secret',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-    );
+    const token = signToken(user.id);
 
     res.json({
       token,
@@ -110,7 +110,7 @@ router.post('/login', async (req: Request, res: Response) => {
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: error.errors });
+      return res.status(400).json({ error: error.issues });
     }
     console.error('Login error:', error);
     res.status(500).json({ error: 'Login failed' });
@@ -166,7 +166,7 @@ router.put('/profile', authMiddleware, async (req: AuthRequest, res: Response) =
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: error.errors });
+      return res.status(400).json({ error: error.issues });
     }
     console.error('Update profile error:', error);
     res.status(500).json({ error: 'Failed to update profile' });

@@ -14,14 +14,14 @@ const createApplicationSchema = z.object({
 
 const updateApplicationSchema = z.object({
   currentStep: z.number().optional(),
-  formData: z.record(z.any()).optional(),
+  formData: z.record(z.string(), z.unknown()).optional(),
   status: z.enum(['draft', 'submitted', 'processing', 'approved', 'rejected']).optional(),
 });
 
 router.get('/', async (req: AuthRequest, res: Response) => {
   try {
     const applications = await prisma.application.findMany({
-      where: { userId: req.userId },
+      where: { userId: req.userId as string },
       include: {
         documents: true,
         appointment: true,
@@ -42,16 +42,16 @@ router.post('/', async (req: AuthRequest, res: Response) => {
 
     const application = await prisma.application.create({
       data: {
-        userId: req.userId!,
+        userId: req.userId as string,
         type: data.type,
-        formData: JSON.stringify({}),
+        formData: '{}',
       },
     });
 
     res.status(201).json({ application });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: error.errors });
+      return res.status(400).json({ error: error.issues });
     }
     console.error('Create application error:', error);
     res.status(500).json({ error: 'Failed to create application' });
@@ -60,10 +60,11 @@ router.post('/', async (req: AuthRequest, res: Response) => {
 
 router.get('/:id', async (req: AuthRequest, res: Response) => {
   try {
+    const applicationId = req.params.id as string;
     const application = await prisma.application.findFirst({
       where: {
-        id: req.params.id,
-        userId: req.userId,
+        id: applicationId,
+        userId: req.userId as string,
       },
       include: {
         documents: true,
@@ -88,9 +89,10 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
 router.put('/:id', async (req: AuthRequest, res: Response) => {
   try {
     const data = updateApplicationSchema.parse(req.body);
+    const applicationId = req.params.id as string;
 
     const existing = await prisma.application.findFirst({
-      where: { id: req.params.id, userId: req.userId },
+      where: { id: applicationId, userId: req.userId as string },
     });
 
     if (!existing) {
@@ -104,7 +106,7 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
     }
 
     const application = await prisma.application.update({
-      where: { id: req.params.id },
+      where: { id: applicationId },
       data: updateData,
       include: {
         documents: true,
@@ -115,7 +117,7 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
     res.json({ application });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: error.errors });
+      return res.status(400).json({ error: error.issues });
     }
     console.error('Update application error:', error);
     res.status(500).json({ error: 'Failed to update application' });
@@ -124,8 +126,10 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
 
 router.put('/:id/submit', async (req: AuthRequest, res: Response) => {
   try {
+    const applicationId = req.params.id as string;
+
     const existing = await prisma.application.findFirst({
-      where: { id: req.params.id, userId: req.userId },
+      where: { id: applicationId, userId: req.userId as string },
     });
 
     if (!existing) {
@@ -133,7 +137,7 @@ router.put('/:id/submit', async (req: AuthRequest, res: Response) => {
     }
 
     const application = await prisma.application.update({
-      where: { id: req.params.id },
+      where: { id: applicationId },
       data: {
         status: 'submitted',
         submittedAt: new Date(),
@@ -153,8 +157,10 @@ router.put('/:id/submit', async (req: AuthRequest, res: Response) => {
 
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   try {
+    const applicationId = req.params.id as string;
+
     const existing = await prisma.application.findFirst({
-      where: { id: req.params.id, userId: req.userId },
+      where: { id: applicationId, userId: req.userId as string },
     });
 
     if (!existing) {
@@ -162,7 +168,7 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
     }
 
     await prisma.application.delete({
-      where: { id: req.params.id },
+      where: { id: applicationId },
     });
 
     res.json({ message: 'Application deleted' });
@@ -174,8 +180,10 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
 
 router.get('/:id/export/pdf', async (req: AuthRequest, res: Response) => {
   try {
+    const applicationId = req.params.id as string;
+
     const application = await prisma.application.findFirst({
-      where: { id: req.params.id, userId: req.userId },
+      where: { id: applicationId, userId: req.userId as string },
       include: {
         user: true,
         documents: true,
@@ -187,58 +195,58 @@ router.get('/:id/export/pdf', async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ error: 'Application not found' });
     }
 
-    const doc = new PDFDocument({ margin: 50 });
+    const pdfDoc = new PDFDocument({ margin: 50 });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename=application-${application.id}.pdf`
     );
 
-    doc.pipe(res);
+    pdfDoc.pipe(res);
 
-    doc.fontSize(24).text('Passport Application', { align: 'center' });
-    doc.moveDown();
-    doc.fontSize(12).text(`Application ID: ${application.id}`);
-    doc.text(`Status: ${application.status.toUpperCase()}`);
-    doc.text(`Date: ${new Date(application.createdAt).toLocaleDateString()}`);
-    doc.moveDown();
+    pdfDoc.fontSize(24).text('Passport Application', { align: 'center' });
+    pdfDoc.moveDown();
+    pdfDoc.fontSize(12).text(`Application ID: ${application.id}`);
+    pdfDoc.text(`Status: ${application.status.toUpperCase()}`);
+    pdfDoc.text(`Date: ${new Date(application.createdAt).toLocaleDateString()}`);
+    pdfDoc.moveDown();
 
-    doc.fontSize(16).text('Applicant Details');
-    doc.fontSize(12);
+    pdfDoc.fontSize(16).text('Applicant Details');
+    pdfDoc.fontSize(12);
     const formData = JSON.parse(application.formData || '{}');
-    doc.text(`Name: ${application.user.name}`);
-    doc.text(`Email: ${application.user.email}`);
-    if (formData.dob) doc.text(`Date of Birth: ${formData.dob}`);
-    if (formData.gender) doc.text(`Gender: ${formData.gender}`);
-    if (formData.maritalStatus) doc.text(`Marital Status: ${formData.maritalStatus}`);
-    doc.moveDown();
+    pdfDoc.text(`Name: ${application.user.name}`);
+    pdfDoc.text(`Email: ${application.user.email}`);
+    if (formData.dob) pdfDoc.text(`Date of Birth: ${formData.dob}`);
+    if (formData.gender) pdfDoc.text(`Gender: ${formData.gender}`);
+    if (formData.maritalStatus) pdfDoc.text(`Marital Status: ${formData.maritalStatus}`);
+    pdfDoc.moveDown();
 
     if (formData.permanentAddress) {
-      doc.fontSize(16).text('Address Details');
-      doc.fontSize(12);
+      pdfDoc.fontSize(16).text('Address Details');
+      pdfDoc.fontSize(12);
       const addr = formData.permanentAddress;
-      doc.text(`Address: ${addr.address || ''}`);
-      doc.text(`City: ${addr.city || ''}, State: ${addr.state || ''}`);
-      doc.text(`Pincode: ${addr.pincode || ''}`);
-      doc.moveDown();
+      pdfDoc.text(`Address: ${addr.address || ''}`);
+      pdfDoc.text(`City: ${addr.city || ''}, State: ${addr.state || ''}`);
+      pdfDoc.text(`Pincode: ${addr.pincode || ''}`);
+      pdfDoc.moveDown();
     }
 
-    doc.fontSize(16).text('Documents Submitted');
-    doc.fontSize(12);
+    pdfDoc.fontSize(16).text('Documents Submitted');
+    pdfDoc.fontSize(12);
     application.documents.forEach((doc) => {
-      doc.text(`- ${doc.type}: ${doc.originalName} (${doc.status})`);
+      pdfDoc.text(`- ${doc.type}: ${doc.originalName} (${doc.status})`);
     });
-    doc.moveDown();
+    pdfDoc.moveDown();
 
     if (application.appointment) {
-      doc.fontSize(16).text('Appointment Details');
-      doc.fontSize(12);
-      doc.text(`Center: ${application.appointment.center}`);
-      doc.text(`Date: ${application.appointment.date}`);
-      doc.text(`Time: ${application.appointment.timeSlot}`);
+      pdfDoc.fontSize(16).text('Appointment Details');
+      pdfDoc.fontSize(12);
+      pdfDoc.text(`Center: ${application.appointment.center}`);
+      pdfDoc.text(`Date: ${application.appointment.date}`);
+      pdfDoc.text(`Time: ${application.appointment.timeSlot}`);
     }
 
-    doc.end();
+    pdfDoc.end();
   } catch (error) {
     console.error('Export PDF error:', error);
     res.status(500).json({ error: 'Failed to export PDF' });

@@ -43,9 +43,10 @@ router.post(
   async (req: AuthRequest, res: Response) => {
     try {
       const { type } = req.body;
+      const applicationId = req.params.applicationId as string;
 
       const application = await prisma.application.findFirst({
-        where: { id: req.params.applicationId, userId: req.userId },
+        where: { id: applicationId, userId: req.userId as string },
       });
 
       if (!application) {
@@ -83,8 +84,10 @@ router.post(
 
 router.get('/application/:applicationId', async (req: AuthRequest, res: Response) => {
   try {
+    const applicationId = req.params.applicationId as string;
+
     const application = await prisma.application.findFirst({
-      where: { id: req.params.applicationId, userId: req.userId },
+      where: { id: applicationId, userId: req.userId as string },
     });
 
     if (!application) {
@@ -105,8 +108,10 @@ router.get('/application/:applicationId', async (req: AuthRequest, res: Response
 
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   try {
+    const documentId = req.params.id as string;
+
     const document = await prisma.document.findFirst({
-      where: { id: req.params.id },
+      where: { id: documentId },
       include: { application: true },
     });
 
@@ -120,7 +125,7 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
     }
 
     await prisma.document.delete({
-      where: { id: req.params.id },
+      where: { id: documentId },
     });
 
     res.json({ message: 'Document deleted' });
