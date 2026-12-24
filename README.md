@@ -60,18 +60,23 @@ passport-application/
    npm install
    ```
 
-3. Generate Prisma client and run migrations:
+3. Create `backend/.env` with a random `JWT_SECRET` (the server won't start without one):
+   ```bash
+   node -e "require('fs').appendFileSync('.env', 'JWT_SECRET=' + require('crypto').randomBytes(32).toString('hex') + '\n')"
+   ```
+
+4. Generate Prisma client and run migrations:
    ```bash
    npm run prisma:generate
    npm run prisma:migrate
    ```
 
-4. Seed demo user (optional):
+5. Seed demo user (optional):
    ```bash
    npm run prisma:seed
    ```
 
-5. Start the development server:
+6. Start the development server:
    ```bash
    npm run dev
    ```
@@ -153,6 +158,7 @@ A demo user has been seeded for testing:
 ### Documents
 - `POST /api/documents/upload/:applicationId` - Upload document
 - `GET /api/documents/application/:applicationId` - List documents
+- `GET /api/documents/:id/file` - Download document (owner only)
 - `DELETE /api/documents/:id` - Delete document
 
 ### Appointments
