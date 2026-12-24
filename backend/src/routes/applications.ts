@@ -3,6 +3,7 @@ import { z } from 'zod';
 import PDFDocument from 'pdfkit';
 import { prisma } from '../index';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
+import { validateSubmission } from '../validation';
 
 const router = Router();
 
@@ -13,9 +14,8 @@ const createApplicationSchema = z.object({
 });
 
 const updateApplicationSchema = z.object({
-  currentStep: z.number().optional(),
+  currentStep: z.number().int().min(1).max(5).optional(),
   formData: z.record(z.string(), z.unknown()).optional(),
-  status: z.enum(['draft', 'submitted', 'processing', 'approved', 'rejected']).optional(),
 });
 
 router.get('/', async (req: AuthRequest, res: Response) => {
@@ -99,6 +99,10 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ error: 'Application not found' });
     }
 
+    if (existing.status !== 'draft') {
+      return res.status(409).json({ error: 'Submitted applications cannot be edited' });
+    }
+
     const updateData: any = { ...data };
     if (data.formData) {
       const existingFormData = JSON.parse(existing.formData || '{}');
@@ -130,10 +134,23 @@ router.put('/:id/submit', async (req: AuthRequest, res: Response) => {
 
     const existing = await prisma.application.findFirst({
       where: { id: applicationId, userId: req.userId as string },
+      include: { documents: true },
     });
 
     if (!existing) {
       return res.status(404).json({ error: 'Application not found' });
+    }
+
+    if (existing.status !== 'draft') {
+      return res.status(409).json({ error: 'Application has already been submitted' });
+    }
+
+    const errors = validateSubmission(
+      JSON.parse(existing.formData || '{}'),
+      existing.documents.map((doc) => doc.type)
+    );
+    if (Object.keys(errors).length > 0) {
+      return res.status(400).json({ error: 'Application is incomplete', fields: errors });
     }
 
     const application = await prisma.application.update({

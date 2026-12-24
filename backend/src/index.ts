@@ -1,15 +1,12 @@
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
-import path from 'path';
+import './config';
 import { PrismaClient } from '@prisma/client';
 import authRoutes from './routes/auth';
 import applicationRoutes from './routes/applications';
 import documentRoutes from './routes/documents';
 import appointmentRoutes from './routes/appointments';
 import centerRoutes from './routes/centers';
-
-dotenv.config();
 
 export const prisma = new PrismaClient();
 
@@ -18,7 +15,6 @@ const PORT = process.env.PORT || 3001;
 
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/applications', applicationRoutes);

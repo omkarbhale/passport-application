@@ -6,6 +6,7 @@ import { applicationApi, documentApi } from '@/services/api';
 import type { Application, ApplicationFormData, Document } from '@/types';
 import { ArrowLeft, ArrowRight, Save, Upload, FileText, X, CheckCircle } from 'lucide-react';
 import { clsx } from 'clsx';
+import { validateStep, type FormErrors } from '@/utils/applicationValidation';
 
 const STEPS = [
   { id: 1, title: 'Personal' },
@@ -23,6 +24,11 @@ const DOCUMENT_TYPES = [
   { id: 'education', label: 'Educational Certificate', required: false },
 ];
 
+const missingDocuments = (documents: Document[]) =>
+  DOCUMENT_TYPES.filter((type) => type.required && !documents.some((d) => d.type === type.id)).map(
+    (type) => type.label
+  );
+
 export function ApplyPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -37,6 +43,7 @@ export function ApplyPage() {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>({});
 
   useEffect(() => {
     if (id) {
@@ -54,11 +61,20 @@ export function ApplyPage() {
     try {
       const response = await applicationApi.get(id!);
       setApplication(response.application);
-      if (typeof response.application.formData === 'string') {
-        setFormData(JSON.parse(response.application.formData));
-      } else {
-        setFormData(response.application.formData);
-      }
+      const saved: Partial<ApplicationFormData> =
+        typeof response.application.formData === 'string'
+          ? JSON.parse(response.application.formData)
+          : response.application.formData;
+      // Prefill from the profile into the form itself, so the values are saved and validated.
+      const [firstName = '', ...otherNames] = (user?.name ?? '').trim().split(/\s+/);
+      setFormData({
+        firstName,
+        lastName: otherNames.join(' '),
+        dob: user?.dob ?? '',
+        email: user?.email ?? '',
+        phone: user?.phone ?? '',
+        ...saved,
+      });
       setCurrentStep(response.application.currentStep);
 
       const docsResponse = await documentApi.list(id!);
@@ -99,8 +115,18 @@ export function ApplyPage() {
     return () => clearTimeout(timeoutId);
   }, [formData, saveApplication]);
 
+  const clearError = (key: string) => {
+    setErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleFieldChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    clearError(field);
   };
 
   const handleAddressChange = (type: 'permanent' | 'present', field: string, value: string) => {
@@ -111,13 +137,32 @@ export function ApplyPage() {
         [field]: value,
       },
     }));
+    clearError(`${type}Address.${field}`);
   };
 
   const handleNext = async () => {
     if (!id) return;
+
+    const stepErrors = validateStep(currentStep, formData);
+    setErrors(stepErrors);
+    if (Object.keys(stepErrors).length > 0) {
+      toast.error('Please fix the highlighted fields');
+      return;
+    }
+    if (currentStep === 4) {
+      const missing = missingDocuments(documents);
+      if (missing.length > 0) {
+        toast.error(`Please upload required documents: ${missing.join(', ')}`);
+        return;
+      }
+    }
+
     setIsSaving(true);
     try {
-      await applicationApi.update(id, { currentStep: currentStep + 1 });
+      await applicationApi.update(id, {
+        formData: formData as ApplicationFormData,
+        currentStep: currentStep + 1,
+      });
       setCurrentStep((prev) => prev + 1);
     } catch (error) {
       toast.error('Failed to save progress');
@@ -133,16 +178,26 @@ export function ApplyPage() {
     if (!id) return;
     setIsSubmitting(true);
     try {
-      const requiredDocs = DOCUMENT_TYPES.filter((d) => d.required).map((d) => d.id);
-      const uploadedDocTypes = documents.map((d) => d.type);
-      const missingDocs = requiredDocs.filter((d) => !uploadedDocTypes.includes(d));
+      // Drafts saved before validation existed can reach this step with gaps.
+      for (const step of [1, 2, 3]) {
+        const stepErrors = validateStep(step, formData);
+        if (Object.keys(stepErrors).length > 0) {
+          setErrors(stepErrors);
+          setCurrentStep(step);
+          toast.error('Please fix the highlighted fields');
+          setIsSubmitting(false);
+          return;
+        }
+      }
 
+      const missingDocs = missingDocuments(documents);
       if (missingDocs.length > 0) {
         toast.error(`Please upload required documents: ${missingDocs.join(', ')}`);
         setIsSubmitting(false);
         return;
       }
 
+      await applicationApi.update(id, { formData: formData as ApplicationFormData });
       await applicationApi.submit(id);
       toast.success('Application submitted successfully!');
       navigate(`/confirmation/${id}`);
@@ -204,7 +259,7 @@ export function ApplyPage() {
             <PersonalDetailsStep
               formData={formData}
               onChange={handleFieldChange}
-              user={user}
+              errors={errors}
             />
           )}
 
@@ -212,6 +267,7 @@ export function ApplyPage() {
             <FamilyDetailsStep
               formData={formData}
               onChange={handleFieldChange}
+              errors={errors}
             />
           )}
 
@@ -219,6 +275,7 @@ export function ApplyPage() {
             <AddressStep
               formData={formData}
               onChange={handleAddressChange}
+              errors={errors}
             />
           )}
 
@@ -270,11 +327,11 @@ export function ApplyPage() {
 function PersonalDetailsStep({
   formData,
   onChange,
-  user,
+  errors,
 }: {
   formData: Partial<ApplicationFormData>;
   onChange: (field: string, value: string) => void;
-  user: any;
+  errors: FormErrors;
 }) {
   return (
     <div className="space-y-5">
@@ -283,12 +340,14 @@ function PersonalDetailsStep({
       <div className="grid sm:grid-cols-2 gap-4">
         <Input
           label="First Name"
-          value={formData.firstName || user?.name?.split(' ')[0] || ''}
+          value={formData.firstName || ''}
           onChange={(e) => onChange('firstName', e.target.value)}
+          error={errors.firstName}
+          required
         />
         <Input
           label="Last Name"
-          value={formData.lastName || user?.name?.split(' ')[1] || ''}
+          value={formData.lastName || ''}
           onChange={(e) => onChange('lastName', e.target.value)}
         />
       </div>
@@ -297,14 +356,17 @@ function PersonalDetailsStep({
         <Input
           label="Date of Birth"
           type="date"
-          value={formData.dob || user?.dob || ''}
+          value={formData.dob || ''}
           onChange={(e) => onChange('dob', e.target.value)}
+          error={errors.dob}
           required
         />
         <Select
           label="Gender"
           value={formData.gender || ''}
           onChange={(e) => onChange('gender', e.target.value)}
+          error={errors.gender}
+          required
           options={[
             { value: 'male', label: 'Male' },
             { value: 'female', label: 'Female' },
@@ -319,6 +381,8 @@ function PersonalDetailsStep({
           label="Marital Status"
           value={formData.maritalStatus || ''}
           onChange={(e) => onChange('maritalStatus', e.target.value)}
+          error={errors.maritalStatus}
+          required
           options={[
             { value: 'single', label: 'Single' },
             { value: 'married', label: 'Married' },
@@ -331,6 +395,8 @@ function PersonalDetailsStep({
           label="Place of Birth"
           value={formData.placeOfBirth || ''}
           onChange={(e) => onChange('placeOfBirth', e.target.value)}
+          error={errors.placeOfBirth}
+          required
         />
       </div>
 
@@ -338,14 +404,18 @@ function PersonalDetailsStep({
         <Input
           label="Email"
           type="email"
-          value={formData.email || user?.email || ''}
+          value={formData.email || ''}
           onChange={(e) => onChange('email', e.target.value)}
+          error={errors.email}
+          required
         />
         <Input
           label="Phone"
           type="tel"
-          value={formData.phone || user?.phone || ''}
+          value={formData.phone || ''}
           onChange={(e) => onChange('phone', e.target.value)}
+          error={errors.phone}
+          required
         />
       </div>
 
@@ -375,9 +445,11 @@ function PersonalDetailsStep({
 function FamilyDetailsStep({
   formData,
   onChange,
+  errors,
 }: {
   formData: Partial<ApplicationFormData>;
   onChange: (field: string, value: string) => void;
+  errors: FormErrors;
 }) {
   return (
     <div className="space-y-5">
@@ -387,6 +459,7 @@ function FamilyDetailsStep({
         label="Father's Full Name"
         value={formData.fatherName || ''}
         onChange={(e) => onChange('fatherName', e.target.value)}
+        error={errors.fatherName}
         required
       />
 
@@ -394,6 +467,7 @@ function FamilyDetailsStep({
         label="Mother's Full Name"
         value={formData.motherName || ''}
         onChange={(e) => onChange('motherName', e.target.value)}
+        error={errors.motherName}
         required
       />
 
@@ -401,12 +475,15 @@ function FamilyDetailsStep({
         label="Spouse's Full Name (if married)"
         value={formData.spouseName || ''}
         onChange={(e) => onChange('spouseName', e.target.value)}
+        error={errors.spouseName}
       />
 
       <Select
         label="Employment Type"
         value={formData.employmentType || ''}
         onChange={(e) => onChange('employmentType', e.target.value)}
+        error={errors.employmentType}
+        required
         options={[
           { value: 'government', label: 'Government Servant' },
           { value: 'private', label: 'Private Sector' },
@@ -432,9 +509,11 @@ function FamilyDetailsStep({
 function AddressStep({
   formData,
   onChange,
+  errors,
 }: {
   formData: Partial<ApplicationFormData>;
   onChange: (type: 'permanent' | 'present', field: string, value: string) => void;
+  errors: FormErrors;
 }) {
   const permAddr = formData.permanentAddress || { address: '', city: '', state: '', pincode: '' };
   const presAddr = formData.presentAddress || { address: '', city: '', state: '', pincode: '' };
@@ -450,6 +529,8 @@ function AddressStep({
             label="Address"
             value={permAddr.address}
             onChange={(e) => onChange('permanent', 'address', e.target.value)}
+            error={errors['permanentAddress.address']}
+            required
             placeholder="House No., Street, Area"
           />
           <div className="grid sm:grid-cols-2 gap-4">
@@ -457,17 +538,23 @@ function AddressStep({
               label="City"
               value={permAddr.city}
               onChange={(e) => onChange('permanent', 'city', e.target.value)}
+              error={errors['permanentAddress.city']}
+              required
             />
             <Input
               label="State"
               value={permAddr.state}
               onChange={(e) => onChange('permanent', 'state', e.target.value)}
+              error={errors['permanentAddress.state']}
+              required
             />
           </div>
           <Input
             label="Pincode"
             value={permAddr.pincode}
             onChange={(e) => onChange('permanent', 'pincode', e.target.value)}
+            error={errors['permanentAddress.pincode']}
+            required
             maxLength={6}
           />
         </div>
@@ -480,6 +567,8 @@ function AddressStep({
             label="Address"
             value={presAddr.address}
             onChange={(e) => onChange('present', 'address', e.target.value)}
+            error={errors['presentAddress.address']}
+            required
             placeholder="House No., Street, Area"
           />
           <div className="grid sm:grid-cols-2 gap-4">
@@ -487,17 +576,23 @@ function AddressStep({
               label="City"
               value={presAddr.city}
               onChange={(e) => onChange('present', 'city', e.target.value)}
+              error={errors['presentAddress.city']}
+              required
             />
             <Input
               label="State"
               value={presAddr.state}
               onChange={(e) => onChange('present', 'state', e.target.value)}
+              error={errors['presentAddress.state']}
+              required
             />
           </div>
           <Input
             label="Pincode"
             value={presAddr.pincode}
             onChange={(e) => onChange('present', 'pincode', e.target.value)}
+            error={errors['presentAddress.pincode']}
+            required
             maxLength={6}
           />
         </div>

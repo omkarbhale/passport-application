@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../index';
+import { JWT_SECRET } from '../config';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
 
 const router = Router();
@@ -29,7 +30,7 @@ const updateProfileSchema = z.object({
 function signToken(userId: string): string {
   return jwt.sign(
     { userId },
-    process.env.JWT_SECRET || 'secret',
+    JWT_SECRET,
     { expiresIn: '7d' } as jwt.SignOptions
   );
 }

@@ -56,6 +56,13 @@ router.post(
         return res.status(404).json({ error: 'Application not found' });
       }
 
+      if (application.status !== 'draft') {
+        if (req.file) {
+          fs.unlinkSync(req.file.path);
+        }
+        return res.status(409).json({ error: 'Submitted applications cannot be edited' });
+      }
+
       if (!req.file) {
         return res.status(400).json({ error: 'No file uploaded' });
       }
@@ -106,6 +113,26 @@ router.get('/application/:applicationId', async (req: AuthRequest, res: Response
   }
 });
 
+router.get('/:id/file', async (req: AuthRequest, res: Response) => {
+  try {
+    const document = await prisma.document.findFirst({
+      where: { id: req.params.id as string, application: { userId: req.userId as string } },
+    });
+
+    const filePath = document && path.join(__dirname, '../../uploads', document.filename);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Document not found' });
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.download(filePath, document.originalName);
+  } catch (error) {
+    console.error('Download document error:', error);
+    res.status(500).json({ error: 'Failed to download document' });
+  }
+});
+
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   try {
     const documentId = req.params.id as string;
@@ -117,6 +144,10 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
 
     if (!document || document.application.userId !== req.userId) {
       return res.status(404).json({ error: 'Document not found' });
+    }
+
+    if (document.application.status !== 'draft') {
+      return res.status(409).json({ error: 'Submitted applications cannot be edited' });
     }
 
     const filePath = path.join(__dirname, '../../uploads', document.filename);
